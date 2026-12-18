@@ -1,0 +1,8 @@
+{
+  "appId": "tw.vicky.multitimer",
+  "appName": "多工計時器",
+  "webDir": "www",
+  "plugins": {
+    "LocalNotifications": { "smallIcon": "ic_stat_notify", "iconColor": "#C8371E" }
+  }
+}
