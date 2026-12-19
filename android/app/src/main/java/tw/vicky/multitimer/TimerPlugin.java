@@ -33,6 +33,7 @@ public class TimerPlugin extends Plugin {
         boolean exact = Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms();
         if (exact) am.setAlarmClock(new AlarmManager.AlarmClockInfo(at, show), pi);
         else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+        Diag.log(c, "已排定 #" + id + "「" + title + "」 " + new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.TAIWAN).format(new java.util.Date(at)) + (exact ? "（精準）" : "（非精準）"));
         JSObject r = new JSObject(); r.put("exact", exact); call.resolve(r);
     }
 
@@ -57,6 +58,41 @@ public class TimerPlugin extends Plugin {
         synchronized (RingService.ringing) { for (Integer i : RingService.ringing) a.put(i); }
         JSObject r = new JSObject(); r.put("ids", a); call.resolve(r);
     }
+
+    @PluginMethod
+    public void testRing(PluginCall call) {
+        Context c = getContext();
+        Diag.log(c, "按下測試鈴聲");
+        Intent s = new Intent(c, RingService.class);
+        s.putExtra("id", -1);
+        s.putExtra("title", "測試鈴聲");
+        s.putExtra("sound", call.getString("sound", "beep"));
+        try { androidx.core.content.ContextCompat.startForegroundService(c, s); }
+        catch (Throwable e) { Diag.log(c, "測試啟動失敗：" + e); AlarmReceiver.fallback(c, -1, "測試鈴聲"); }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void diag(PluginCall call) {
+        Context c = getContext();
+        JSObject r = new JSObject();
+        r.put("log", Diag.get(c));
+        try {
+            android.media.AudioManager am = (android.media.AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
+            r.put("alarmVol", am.getStreamVolume(android.media.AudioManager.STREAM_ALARM));
+            r.put("alarmMax", am.getStreamMaxVolume(android.media.AudioManager.STREAM_ALARM));
+        } catch (Throwable e) { }
+        AlarmManager al = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+        AlarmManager.AlarmClockInfo n = al.getNextAlarmClock();
+        r.put("next", n == null ? 0 : n.getTriggerTime());
+        r.put("sdk", Build.VERSION.SDK_INT);
+        r.put("model", Build.MANUFACTURER + " " + Build.MODEL);
+        r.put("version", BuildConfig.VERSION_NAME);
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void clearLog(PluginCall call) { Diag.clear(getContext()); call.resolve(); }
 
     @PluginMethod
     public void canExact(PluginCall call) {

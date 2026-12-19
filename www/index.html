@@ -51,6 +51,12 @@ input{width:100%;height:48px;border:0;border-radius:16px;background:var(--bg);pa
 .acts .stop{background:var(--acc);color:#fff;flex:1;font-size:18px}
 .empty{text-align:center;color:var(--mute);padding:20px 0}
 .empty svg{display:block;margin:0 auto 8px}
+.diag{margin-top:18px;background:var(--card);border-radius:22px;padding:12px 16px}
+.diag summary{cursor:pointer;min-height:32px;color:var(--mute)}
+.diag-in{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.diag-in button{background:var(--bg);box-shadow:inset 0 0 0 2px var(--line)}
+#bTest{background:var(--acc);color:#fff;box-shadow:none}
+.diag pre{flex-basis:100%;white-space:pre-wrap;font-size:12px;line-height:1.5;background:var(--bg);border-radius:14px;padding:10px;margin:4px 0 0;max-height:320px;overflow:auto;font-family:ui-monospace,monospace}
 .note{font-size:13px;color:var(--mute);margin-top:22px;text-align:center}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
@@ -87,6 +93,15 @@ input{width:100%;height:48px;border:0;border-radius:16px;background:var(--bg);pa
 </section>
 
 <div id="list"></div>
+<details class="diag" id="diagBox"><summary>沒響？測試與疑難排解</summary>
+  <div class="diag-in">
+    <button type="button" id="bTest">立刻測試鈴聲</button>
+    <button type="button" id="bStopTest">停止</button>
+    <button type="button" id="bRefresh">重新整理紀錄</button>
+    <button type="button" id="bCopy">複製紀錄</button>
+    <pre id="diagOut">（打開 App 版才有紀錄）</pre>
+  </div>
+</details>
 <p class="note">時間到會用「鬧鐘音量」響鈴約 2 分鐘並震動，App 關掉或鎖螢幕也會響。<br>沒聲音請先調高手機的「鬧鐘」音量。</p>
 </div>
 
@@ -126,7 +141,7 @@ function save(){try{localStorage.setItem(KEY,JSON.stringify({timers,seq,nextId,s
 async function nativeSetup(){
   await checkPerms(true);
   timers.forEach(t=>{if(t.state==='run'&&t.end>Date.now())nSchedule(t)});
-  N.App?.addListener('resume',async()=>{checkPerms(false);await syncRing();tick()});
+  N.App?.addListener('resume',async()=>{checkPerms(false);await syncRing();tick();if($('diagBox').open)diag()});
   syncRing();
 }
 async function syncRing(){
@@ -138,7 +153,14 @@ async function checkPerms(ask){
   try{let p=await LN.checkPermissions();if(p.display!=='granted'&&ask)p=await LN.requestPermissions();$('wNoti').style.display=p.display==='granted'?'none':'block'}catch(e){}
   try{const x=await TN.canExact();$('wExact').style.display=x.granted?'none':'block'}catch(e){}
 }
-function nSchedule(t){if(TN)TN.schedule({id:t.nid,at:t.end,title:t.name,sound:t.snd||'dingdong'}).catch(()=>{})}
+function nSchedule(t){if(TN)TN.schedule({id:t.nid,at:t.end,title:t.name,sound:t.snd||'dingdong'}).then(()=>diag()).catch(e=>{$('diagOut').textContent='排程失敗：'+e})}
+async function diag(){
+  if(!TN)return;
+  try{const d=await TN.diag();
+    const nx=d.next?new Date(d.next).toLocaleTimeString('zh-TW'):'沒有';
+    $('diagOut').textContent=`版本 ${d.version} · ${d.model} · Android SDK ${d.sdk}\n鬧鐘音量：${d.alarmVol}/${d.alarmMax}${d.alarmVol===0?'  ← 音量是 0，請調高！':''}\n系統記錄的下一個鬧鐘：${nx}\n\n${d.log||'（還沒有紀錄）'}`;
+  }catch(e){$('diagOut').textContent='讀取失敗：'+e}
+}
 function nCancel(t){if(TN)TN.cancel({id:t.nid}).catch(()=>{})}
 function nStop(){if(TN)TN.stopRing().catch(()=>{})}
 
@@ -223,6 +245,11 @@ $('form').addEventListener('submit',e=>{
   const ms=((+$('fMin').value||0)*60+(+$('fSec').value||0))*1000;
   add($('fName').value.trim(),ms);$('fName').value='';$('fName').blur();
 });
+$('bTest').addEventListener('click',async()=>{if(!TN){preview(curSnd);return}try{await TN.testRing({sound:curSnd})}catch(e){$('diagOut').textContent='測試失敗：'+e}setTimeout(diag,1500)});
+$('bStopTest').addEventListener('click',()=>{nStop();prev&&prev.pause();setTimeout(diag,500)});
+$('bRefresh').addEventListener('click',diag);
+$('bCopy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('diagOut').textContent);$('bCopy').textContent='已複製'}catch(e){$('bCopy').textContent='複製失敗，請截圖'}});
+$('diagBox').addEventListener('toggle',()=>{if($('diagBox').open)diag()});
 $('wNoti').addEventListener('click',()=>checkPerms(true));
 $('wExact').addEventListener('click',async()=>{try{await TN.openExactSettings()}catch(e){}});
 

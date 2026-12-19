@@ -8,6 +8,7 @@ def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
 android {
+    buildFeatures { buildConfig = true }
     namespace = "tw.vicky.multitimer"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {

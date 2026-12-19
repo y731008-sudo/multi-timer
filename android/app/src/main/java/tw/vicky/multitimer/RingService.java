@@ -11,7 +11,11 @@ import android.content.pm.ServiceInfo;
 import android.content.res.AssetFileDescriptor;
 import android.media.AudioAttributes;
 import android.media.MediaPlayer;
+import android.media.Ringtone;
+import android.media.RingtoneManager;
+import android.media.AudioManager;
 import android.os.Build;
+import android.net.Uri;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
@@ -31,6 +35,7 @@ public class RingService extends Service {
     private final Map<Integer, String> titles = new LinkedHashMap<>();
     private static final String CH = "timer_ring_v2";
     private MediaPlayer mp;
+    private Ringtone rt;
     private String curSound;
     private Vibrator vib;
     private PowerManager.WakeLock wl;
@@ -49,9 +54,20 @@ public class RingService extends Service {
         ringing.add(id);
         titles.put(id, title);
 
-        Notification n = buildNotification();
-        if (Build.VERSION.SDK_INT >= 29) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
-        else startForeground(1, n);
+        Diag.log(this, "響鈴服務開始 #" + id);
+        try {
+            Notification n = buildNotification();
+            if (Build.VERSION.SDK_INT >= 29) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+            else startForeground(1, n);
+            Diag.log(this, "前景通知 OK");
+        } catch (Throwable e) {
+            Diag.log(this, "前景通知失敗：" + e);
+            AlarmReceiver.fallback(this, id, title);
+        }
+        try {
+            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            Diag.log(this, "鬧鐘音量 " + am.getStreamVolume(AudioManager.STREAM_ALARM) + "/" + am.getStreamMaxVolume(AudioManager.STREAM_ALARM));
+        } catch (Throwable e) { }
 
         if (wl == null) {
             PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
@@ -121,8 +137,20 @@ public class RingService extends Service {
                 mp.setLooping(true);
                 mp.prepare();
                 mp.start();
-            } catch (Exception e) {
+                Diag.log(this, "鈴聲播放中（" + sound + "）");
+            } catch (Throwable e) {
+                Diag.log(this, "鈴聲檔播放失敗：" + e + "，改用系統鬧鈴");
+                try { if (mp != null) mp.release(); } catch (Throwable x) { }
                 mp = null;
+                try {
+                    Uri u = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
+                    if (u == null) u = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
+                    rt = RingtoneManager.getRingtone(this, u);
+                    rt.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build());
+                    if (Build.VERSION.SDK_INT >= 28) rt.setLooping(true);
+                    rt.play();
+                    Diag.log(this, "系統鬧鈴播放中");
+                } catch (Throwable x) { Diag.log(this, "系統鬧鈴也失敗：" + x); }
             }
         }
         if (vib == null) {
@@ -140,6 +168,7 @@ public class RingService extends Service {
     public void onDestroy() {
         h.removeCallbacks(autoStop);
         if (mp != null) { try { mp.stop(); mp.release(); } catch (Exception e) { } mp = null; }
+        if (rt != null) { try { rt.stop(); } catch (Throwable e) { } rt = null; }
         if (vib != null) { vib.cancel(); vib = null; }
         if (wl != null && wl.isHeld()) wl.release();
         ringing.clear();
