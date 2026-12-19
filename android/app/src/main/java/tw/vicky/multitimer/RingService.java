@@ -42,7 +42,7 @@ public class RingService extends Service {
     private static final String CH_RING = "timer_ring_v2";
     private static final String CH_WATCH = "timer_watch";
 
-    private static class Watch { long at; String title; String sound; Runnable r; }
+    private static class Watch { long at; String title; String sound; long interval; long ringMs; Runnable r; }
     private final Map<Integer, Watch> watches = new HashMap<>();
     private final Map<Integer, String> titles = new LinkedHashMap<>();
 
@@ -63,35 +63,55 @@ public class RingService extends Service {
         if (title == null) title = "計時器";
         if (sound == null || sound.isEmpty()) sound = "beep";
 
+        long interval = intent != null ? intent.getLongExtra("interval", 0) : 0;
+        long ringMs = intent != null ? intent.getLongExtra("ringMs", 0) : 0;
         if ("WATCH".equals(act)) {
-            addWatch(id, intent.getLongExtra("at", 0), title, sound);
+            addWatch(id, intent.getLongExtra("at", 0), title, sound, interval, ringMs);
         } else if ("UNWATCH".equals(act)) {
             removeWatch(id);
         } else if ("STOP".equals(act) || "STOPRING".equals(act)) {
             stopRinging();
         } else {
             long at = intent != null ? intent.getLongExtra("at", 0) : 0;
-            if (at > 0) Diag.log(this, String.format(Locale.TAIWAN, "系統鬧鐘到 #%d（延遲 %.1f 秒）", id, (System.currentTimeMillis() - at) / 1000.0));
-            ring(id, title, sound);
+            Watch cur = watches.get(id);
+            if (at > 0 && cur != null && cur.at > at) {
+                Diag.log(this, "系統鬧鐘 #" + id + " 已由 App 處理，略過");
+            } else {
+                if (at > 0) Diag.log(this, String.format(Locale.TAIWAN, "系統鬧鐘到 #%d（延遲 %.1f 秒）", id, (System.currentTimeMillis() - at) / 1000.0));
+                fire(id, at, title, sound, interval, ringMs);
+            }
         }
         updateOrStop();
         return START_NOT_STICKY;
     }
 
     // ---------- 計時中守護 ----------
-    private void addWatch(int id, long at, String title, String sound) {
+    private void addWatch(int id, long at, String title, String sound, long interval, long ringMs) {
         removeWatch(id);
-        Watch w = new Watch(); w.at = at; w.title = title; w.sound = sound;
+        Watch w = new Watch(); w.at = at; w.title = title; w.sound = sound; w.interval = interval; w.ringMs = ringMs;
         w.r = () -> {
             watches.remove(id);
             Diag.log(this, String.format(Locale.TAIWAN, "App 準時響 #%d（誤差 %.1f 秒）", id, (System.currentTimeMillis() - at) / 1000.0));
             AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
             am.cancel(AlarmReceiver.pending(this, id, "", ""));
-            ring(id, title, sound);
+            fire(id, at, title, sound, interval, ringMs);
             updateOrStop();
         };
         watches.put(id, w);
         h.postDelayed(w.r, Math.max(0, at - System.currentTimeMillis()));
+    }
+
+    /** 時間到：響鈴；重複的話排下一輪。 */
+    private void fire(int id, long at, String title, String sound, long interval, long ringMs) {
+        ring(id, title, sound, ringMs);
+        if (interval > 0) {
+            long next = (at > 0 ? at : System.currentTimeMillis()) + interval;
+            long now = System.currentTimeMillis();
+            while (next <= now) next += interval;
+            TimerPlugin.setAlarm(this, id, next, title, sound, interval, ringMs);
+            addWatch(id, next, title, sound, interval, ringMs);
+            Diag.log(this, "下一輪 #" + id + " " + new SimpleDateFormat("HH:mm:ss", Locale.TAIWAN).format(new Date(next)));
+        }
     }
 
     private void removeWatch(int id) {
@@ -100,7 +120,7 @@ public class RingService extends Service {
     }
 
     // ---------- 響鈴 ----------
-    private void ring(int id, String title, String sound) {
+    private void ring(int id, String title, String sound, long ringMs) {
         removeWatch(id);
         ringing.add(id);
         titles.put(id, title);
@@ -110,7 +130,7 @@ public class RingService extends Service {
         } catch (Throwable e) { }
         startSound(sound);
         h.removeCallbacks(autoStop);
-        h.postDelayed(autoStop, 2 * 60 * 1000L);
+        h.postDelayed(autoStop, ringMs > 0 ? ringMs : 2 * 60 * 1000L);
     }
 
     private void stopRinging() {

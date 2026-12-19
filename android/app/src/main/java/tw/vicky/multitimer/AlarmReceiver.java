@@ -15,9 +15,9 @@ import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
 
 public class AlarmReceiver extends BroadcastReceiver {
-    static PendingIntent pending(Context c, int id, String title, String sound) { return pending(c, id, title, sound, 0); }
+    static PendingIntent pending(Context c, int id, String title, String sound) { return pending(c, id, title, sound, 0, 0, 0); }
 
-    static PendingIntent pending(Context c, int id, String title, String sound, long at) {
+    static PendingIntent pending(Context c, int id, String title, String sound, long at, long interval, long ringMs) {
         Intent i = new Intent(c, AlarmReceiver.class);
         i.setAction("tw.vicky.multitimer.ALARM");
         i.setData(Uri.parse("timer://" + id));
@@ -25,6 +25,8 @@ public class AlarmReceiver extends BroadcastReceiver {
         i.putExtra("title", title);
         i.putExtra("sound", sound);
         i.putExtra("at", at);
+        i.putExtra("interval", interval);
+        i.putExtra("ringMs", ringMs);
         return PendingIntent.getBroadcast(c, id, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
@@ -37,6 +39,8 @@ public class AlarmReceiver extends BroadcastReceiver {
         s.putExtra("title", title);
         s.putExtra("sound", intent.getStringExtra("sound"));
         s.putExtra("at", intent.getLongExtra("at", 0));
+        s.putExtra("interval", intent.getLongExtra("interval", 0));
+        s.putExtra("ringMs", intent.getLongExtra("ringMs", 0));
         try {
             ContextCompat.startForegroundService(c, s);
         } catch (Throwable e) {
