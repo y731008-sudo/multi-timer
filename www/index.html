@@ -173,9 +173,10 @@ function webStop(){try{webRing&&webRing.pause()}catch(e){}webRing=null}
 /* ---------- 計時邏輯 ---------- */
 const fmt=ms=>{const s=Math.ceil(Math.max(0,ms)/1000),h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60,p=n=>String(n).padStart(2,'0');return h?`${h}:${p(m)}:${p(x)}`:`${p(m)}:${p(x)}`};
 const left=t=>t.state==='run'?t.end-Date.now():t.left;
+function freeNo(){const used=new Set(timers.map(t=>(/^計時 (\d+)$/.exec(t.name)||[])[1]).filter(Boolean).map(Number));let n=1;while(used.has(n))n++;return n}
 function add(name,ms){
   if(ms<1000)return;
-  const t={id:String(Date.now())+Math.random().toString(36).slice(2,6),nid:nextId++,name:name||('計時 '+seq),dur:ms,left:ms,end:null,state:'idle',snd:curSnd,col:(seq-1)%COLORS.length};
+  const t={id:String(Date.now())+Math.random().toString(36).slice(2,6),nid:nextId++,name:name||('計時 '+freeNo()),dur:ms,left:ms,end:null,state:'idle',snd:curSnd,col:(seq-1)%COLORS.length};
   seq++;timers.unshift(t);start(t);
 }
 function start(t){t.end=Date.now()+t.left;t.state='run';nSchedule(t);save();render()}
