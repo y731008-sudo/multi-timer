@@ -31,6 +31,7 @@ public class RingService extends Service {
     private final Map<Integer, String> titles = new LinkedHashMap<>();
     private static final String CH = "timer_ring_v2";
     private MediaPlayer mp;
+    private String curSound;
     private Vibrator vib;
     private PowerManager.WakeLock wl;
     private final Handler h = new Handler(Looper.getMainLooper());
@@ -57,7 +58,8 @@ public class RingService extends Service {
             wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "multitimer:ring");
             wl.acquire(3 * 60 * 1000L);
         }
-        startSound();
+        String sound = intent != null ? intent.getStringExtra("sound") : null;
+        startSound(sound == null ? "beep" : sound);
         h.removeCallbacks(autoStop);
         h.postDelayed(autoStop, 2 * 60 * 1000L);
         return START_NOT_STICKY;
@@ -93,14 +95,27 @@ public class RingService extends Service {
                 .build();
     }
 
-    private void startSound() {
+    private int soundRes(String name) {
+        if (!"beep".equals(name)) {
+            int r = getResources().getIdentifier("snd_" + name, "raw", getPackageName());
+            if (r != 0) return r;
+        }
+        return R.raw.timer_alarm;
+    }
+
+    private void startSound(String sound) {
+        if (mp != null && !sound.equals(curSound)) {
+            try { mp.stop(); mp.release(); } catch (Exception e) { }
+            mp = null;
+        }
+        curSound = sound;
         if (mp == null) {
             try {
                 mp = new MediaPlayer();
                 mp.setAudioAttributes(new AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_ALARM)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
-                AssetFileDescriptor afd = getResources().openRawResourceFd(R.raw.timer_alarm);
+                AssetFileDescriptor afd = getResources().openRawResourceFd(soundRes(sound));
                 mp.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
                 afd.close();
                 mp.setLooping(true);

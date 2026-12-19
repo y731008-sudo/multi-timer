@@ -25,8 +25,9 @@ public class TimerPlugin extends Plugin {
         if (atD == null) { call.reject("no time"); return; }
         long at = atD.longValue();
         String title = call.getString("title", "計時器");
+        String sound = call.getString("sound", "beep");
         AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
-        PendingIntent pi = AlarmReceiver.pending(c, id, title);
+        PendingIntent pi = AlarmReceiver.pending(c, id, title, sound);
         Intent open = new Intent(c, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent show = PendingIntent.getActivity(c, id, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         boolean exact = Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms();
@@ -40,7 +41,7 @@ public class TimerPlugin extends Plugin {
         Context c = getContext();
         int id = call.getInt("id", 0);
         AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
-        am.cancel(AlarmReceiver.pending(c, id, ""));
+        am.cancel(AlarmReceiver.pending(c, id, "", ""));
         call.resolve();
     }
 
