@@ -1,0 +1,85 @@
+package tw.vicky.multitimer;
+
+import android.app.AlarmManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Build;
+import android.provider.Settings;
+import com.getcapacitor.JSArray;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+
+@CapacitorPlugin(name = "TimerNative")
+public class TimerPlugin extends Plugin {
+
+    @PluginMethod
+    public void schedule(PluginCall call) {
+        Context c = getContext();
+        int id = call.getInt("id", 0);
+        Double atD = call.getDouble("at");
+        if (atD == null) { call.reject("no time"); return; }
+        long at = atD.longValue();
+        String title = call.getString("title", "計時器");
+        AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+        PendingIntent pi = AlarmReceiver.pending(c, id, title);
+        Intent open = new Intent(c, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        PendingIntent show = PendingIntent.getActivity(c, id, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        boolean exact = Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms();
+        if (exact) am.setAlarmClock(new AlarmManager.AlarmClockInfo(at, show), pi);
+        else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+        JSObject r = new JSObject(); r.put("exact", exact); call.resolve(r);
+    }
+
+    @PluginMethod
+    public void cancel(PluginCall call) {
+        Context c = getContext();
+        int id = call.getInt("id", 0);
+        AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+        am.cancel(AlarmReceiver.pending(c, id, ""));
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void stopRing(PluginCall call) {
+        getContext().stopService(new Intent(getContext(), RingService.class));
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void getRinging(PluginCall call) {
+        JSArray a = new JSArray();
+        synchronized (RingService.ringing) { for (Integer i : RingService.ringing) a.put(i); }
+        JSObject r = new JSObject(); r.put("ids", a); call.resolve(r);
+    }
+
+    @PluginMethod
+    public void canExact(PluginCall call) {
+        AlarmManager am = (AlarmManager) getContext().getSystemService(Context.ALARM_SERVICE);
+        JSObject r = new JSObject();
+        r.put("granted", Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms());
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void openExactSettings(PluginCall call) {
+        if (Build.VERSION.SDK_INT >= 31) {
+            Intent i = new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + getContext().getPackageName()));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try { getContext().startActivity(i); } catch (Exception e) { }
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void openBatterySettings(PluginCall call) {
+        Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getContext().getPackageName()));
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try { getContext().startActivity(i); } catch (Exception e) { }
+        call.resolve();
+    }
+}

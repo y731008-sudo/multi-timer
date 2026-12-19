@@ -1,0 +1,137 @@
+package tw.vicky.multitimer;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.content.res.AssetFileDescriptor;
+import android.media.AudioAttributes;
+import android.media.MediaPlayer;
+import android.os.Build;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.PowerManager;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import androidx.core.app.NotificationCompat;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Set;
+
+public class RingService extends Service {
+    static final Set<Integer> ringing = Collections.synchronizedSet(new LinkedHashSet<>());
+    private final Map<Integer, String> titles = new LinkedHashMap<>();
+    private static final String CH = "timer_ring_v2";
+    private MediaPlayer mp;
+    private Vibrator vib;
+    private PowerManager.WakeLock wl;
+    private final Handler h = new Handler(Looper.getMainLooper());
+    private final Runnable autoStop = this::stopSelf;
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && "STOP".equals(intent.getAction())) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        int id = intent != null ? intent.getIntExtra("id", 0) : 0;
+        String title = intent != null ? intent.getStringExtra("title") : null;
+        if (title == null) title = "計時器";
+        ringing.add(id);
+        titles.put(id, title);
+
+        Notification n = buildNotification();
+        if (Build.VERSION.SDK_INT >= 29) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+        else startForeground(1, n);
+
+        if (wl == null) {
+            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "multitimer:ring");
+            wl.acquire(3 * 60 * 1000L);
+        }
+        startSound();
+        h.removeCallbacks(autoStop);
+        h.postDelayed(autoStop, 2 * 60 * 1000L);
+        return START_NOT_STICKY;
+    }
+
+    private Notification buildNotification() {
+        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CH) == null) {
+            NotificationChannel ch = new NotificationChannel(CH, "計時器響鈴", NotificationManager.IMPORTANCE_HIGH);
+            ch.setDescription("計時器時間到（鈴聲由 App 以鬧鐘音量播放）");
+            ch.setSound(null, null);
+            ch.enableVibration(false);
+            ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+            ch.setBypassDnd(true);
+            nm.createNotificationChannel(ch);
+        }
+        Intent open = new Intent(this, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        PendingIntent openPi = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent stopPi = PendingIntent.getService(this, 1, new Intent(this, RingService.class).setAction("STOP"), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        String body = String.join("、", new ArrayList<>(titles.values()));
+        return new NotificationCompat.Builder(this, CH)
+                .setSmallIcon(R.drawable.ic_stat_notify)
+                .setColor(0xFFC8371E)
+                .setContentTitle("⏰ 時間到")
+                .setContentText(body)
+                .setCategory(NotificationCompat.CATEGORY_ALARM)
+                .setPriority(NotificationCompat.PRIORITY_MAX)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setOngoing(true)
+                .setContentIntent(openPi)
+                .setFullScreenIntent(openPi, true)
+                .addAction(0, "停止響鈴", stopPi)
+                .build();
+    }
+
+    private void startSound() {
+        if (mp == null) {
+            try {
+                mp = new MediaPlayer();
+                mp.setAudioAttributes(new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+                AssetFileDescriptor afd = getResources().openRawResourceFd(R.raw.timer_alarm);
+                mp.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
+                afd.close();
+                mp.setLooping(true);
+                mp.prepare();
+                mp.start();
+            } catch (Exception e) {
+                mp = null;
+            }
+        }
+        if (vib == null) {
+            vib = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+            if (vib != null && vib.hasVibrator()) {
+                long[] p = {0, 600, 400, 600, 400, 600, 1200};
+                AudioAttributes aa = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build();
+                if (Build.VERSION.SDK_INT >= 26) vib.vibrate(VibrationEffect.createWaveform(p, 0), aa);
+                else vib.vibrate(p, 0, aa);
+            }
+        }
+    }
+
+    @Override
+    public void onDestroy() {
+        h.removeCallbacks(autoStop);
+        if (mp != null) { try { mp.stop(); mp.release(); } catch (Exception e) { } mp = null; }
+        if (vib != null) { vib.cancel(); vib = null; }
+        if (wl != null && wl.isHeld()) wl.release();
+        ringing.clear();
+        titles.clear();
+        super.onDestroy();
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) { return null; }
+}

@@ -59,7 +59,7 @@ input{width:100%;height:46px;border:1px solid var(--line);border-radius:10px;bac
 </section>
 
 <div id="list"></div>
-<p class="note">時間到會用鬧鐘音量響鈴約 30 秒並震動，App 關掉或鎖螢幕也會響。若某些手機還是沒響，到 設定 › 應用程式 › 多工計時器 › 電池，改成「不限制」。</p>
+<p class="note">時間到會用「鬧鐘音量」響鈴約 2 分鐘並震動，按停止或通知上的「停止響鈴」關掉，App 關掉或鎖螢幕也會響。若某些手機還是沒響，到 設定 › 應用程式 › 多工計時器 › 電池，改成「不限制」。</p>
 </div>
 
 <script src="native.js"></script>
@@ -73,32 +73,26 @@ let timers=[],seq=1,nextId=1;
 function load(){try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s){timers=s.timers||[];seq=s.seq||1;nextId=s.nextId||timers.length+1}}catch(e){}}
 function save(){try{localStorage.setItem(KEY,JSON.stringify({timers,seq,nextId}))}catch(e){}}
 
-/* ---------- 原生通知（App 版）：用系統鬧鐘排程，App 關掉也會響 ---------- */
+/* ---------- 原生鬧鐘（App 版）：系統鬧鐘排程，到時由 App 用鬧鐘音量播放 ---------- */
+const TN=N.isNative?N.TimerNative:null;
 async function nativeSetup(){
-  if(!LN)return;
-  try{await LN.createChannel({id:'timer',name:'計時器響鈴',description:'計時器時間到',importance:5,visibility:1,vibration:true,sound:'timer_alarm.wav',lights:true,lightColor:'#C8371E'})}catch(e){}
   await checkPerms(true);
-  LN.addListener('localNotificationActionPerformed',a=>{
-    const t=timers.find(x=>x.nid===a.notification.id);if(t&&t.state==='run')ring(t);
-  });
-  LN.addListener('localNotificationReceived',n=>{
-    const t=timers.find(x=>x.nid===n.id);if(t&&t.state==='run')ring(t);
-  });
-  N.App?.addListener('resume',()=>{checkPerms(false);tick()});
+  timers.forEach(t=>{if(t.state==='run'&&t.end>Date.now())nSchedule(t)});
+  N.App?.addListener('resume',async()=>{checkPerms(false);await syncRing();tick()});
+  syncRing();
+}
+async function syncRing(){
+  try{const r=await TN.getRinging(),ids=r.ids||[];let ch=false;
+    timers.forEach(t=>{if(t.state==='ring'&&!ids.includes(t.nid)&&Date.now()-t.end>3000){t.left=t.dur;t.end=null;t.state='idle';ch=true}});
+    if(ch){save();render()}}catch(e){}
 }
 async function checkPerms(ask){
   try{let p=await LN.checkPermissions();if(p.display!=='granted'&&ask)p=await LN.requestPermissions();$('wNoti').style.display=p.display==='granted'?'none':'block'}catch(e){}
-  try{const x=await LN.checkExactNotificationSetting();$('wExact').style.display=x.exact_alarm==='granted'||x.exact_alarm===undefined?'none':'block'}catch(e){}
+  try{const x=await TN.canExact();$('wExact').style.display=x.granted?'none':'block'}catch(e){}
 }
-function nSchedule(t){
-  if(!LN)return;
-  LN.schedule({notifications:[{id:t.nid,title:'⏰ 時間到：'+t.name,body:'點一下回到計時器',channelId:'timer',schedule:{at:new Date(t.end),allowWhileIdle:true},autoCancel:true,foreground:true,extra:{nid:t.nid}}]}).catch(()=>{});
-}
-function nCancel(t){
-  if(!LN)return;
-  LN.cancel({notifications:[{id:t.nid}]}).catch(()=>{});
-  LN.removeDeliveredNotificationsById({ids:[t.nid]}).catch(()=>{});
-}
+function nSchedule(t){if(TN)TN.schedule({id:t.nid,at:t.end,title:t.name}).catch(()=>{})}
+function nCancel(t){if(TN)TN.cancel({id:t.nid}).catch(()=>{})}
+function nStop(){if(TN)TN.stopRing().catch(()=>{})}
 
 /* ---------- 網頁版備用響鈴 ---------- */
 let ctx=null;
@@ -121,8 +115,9 @@ function add(name,ms){
 }
 function start(t){webAudio();t.end=Date.now()+t.left;t.state='run';nSchedule(t);webSchedule(t);save();render()}
 function pause(t){t.left=t.end-Date.now();t.state='pause';nCancel(t);webUnschedule(t);save();render()}
-function reset(t){nCancel(t);webUnschedule(t);t.left=t.dur;t.end=null;t.state='idle';save();render()}
-function del(t){nCancel(t);webUnschedule(t);timers=timers.filter(x=>x!==t);save();render()}
+function reset(t){if(t.state==='ring')nStop();nCancel(t);webUnschedule(t);t.left=t.dur;t.end=null;t.state='idle';save();render()}
+function del(t){if(t.state==='ring')nStop();nCancel(t);webUnschedule(t);timers=timers.filter(x=>x!==t);save();render()}
+function stopAll(){nStop();timers.filter(x=>x.state==='ring').forEach(x=>{webUnschedule(x);x.left=x.dur;x.end=null;x.state='idle'});save();render()}
 function ring(t){
   if(t.state==='ring')return;
   t.state='ring';t.left=0;
@@ -161,7 +156,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)tick()});
 $('list').addEventListener('click',e=>{
   const b=e.target.closest('button[data-a]');if(!b)return;webAudio();
   const t=timers.find(x=>x.id===b.closest('.t').dataset.id);if(!t)return;
-  ({start,pause,reset,del,stop:reset})[b.dataset.a](t);
+  ({start,pause,reset,del,stop:stopAll})[b.dataset.a](t);
 });
 const presets=[['1 分',60],['3 分',180],['5 分',300],['10 分',600],['15 分',900],['30 分',1800],['1 小時',3600]];
 $('chips').innerHTML=presets.map(([n,s])=>`<button type="button" data-s="${s}">${n}</button>`).join('');
@@ -172,7 +167,7 @@ $('form').addEventListener('submit',e=>{
   add($('fName').value.trim(),ms);$('fName').value='';$('fName').blur();
 });
 $('wNoti').addEventListener('click',()=>checkPerms(true));
-$('wExact').addEventListener('click',async()=>{try{await LN.changeExactNotificationSetting()}catch(e){}checkPerms(false)});
+$('wExact').addEventListener('click',async()=>{try{await TN.openExactSettings()}catch(e){}});
 $('wWeb').addEventListener('click',webAudio);
 
 load();
