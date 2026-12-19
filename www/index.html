@@ -153,7 +153,7 @@ async function checkPerms(ask){
   try{let p=await LN.checkPermissions();if(p.display!=='granted'&&ask)p=await LN.requestPermissions();$('wNoti').style.display=p.display==='granted'?'none':'block'}catch(e){}
   try{const x=await TN.canExact();$('wExact').style.display=x.granted?'none':'block'}catch(e){}
 }
-function nSchedule(t){if(TN)TN.schedule({id:t.nid,at:t.end,title:t.name,sound:t.snd||'dingdong'}).then(()=>diag()).catch(e=>{$('diagOut').textContent='排程失敗：'+e})}
+function nSchedule(t){if(TN)TN.schedule({id:t.nid,at:Math.round(t.end),title:t.name,sound:t.snd||'dingdong'}).then(()=>diag()).catch(e=>{alert&&0;$('diagOut').textContent='排程失敗：'+e})}
 async function diag(){
   if(!TN)return;
   try{const d=await TN.diag();

@@ -21,9 +21,9 @@ public class TimerPlugin extends Plugin {
     public void schedule(PluginCall call) {
         Context c = getContext();
         int id = call.getInt("id", 0);
-        Double atD = call.getDouble("at");
-        if (atD == null) { call.reject("no time"); return; }
-        long at = atD.longValue();
+        Object atO = call.getData().opt("at");
+        if (!(atO instanceof Number)) { Diag.log(c, "排程失敗：沒有收到時間 " + atO); call.reject("no time"); return; }
+        long at = ((Number) atO).longValue();
         String title = call.getString("title", "計時器");
         String sound = call.getString("sound", "beep");
         AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
