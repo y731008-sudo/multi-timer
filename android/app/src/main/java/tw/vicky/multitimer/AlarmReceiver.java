@@ -15,13 +15,16 @@ import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
 
 public class AlarmReceiver extends BroadcastReceiver {
-    static PendingIntent pending(Context c, int id, String title, String sound) {
+    static PendingIntent pending(Context c, int id, String title, String sound) { return pending(c, id, title, sound, 0); }
+
+    static PendingIntent pending(Context c, int id, String title, String sound, long at) {
         Intent i = new Intent(c, AlarmReceiver.class);
         i.setAction("tw.vicky.multitimer.ALARM");
         i.setData(Uri.parse("timer://" + id));
         i.putExtra("id", id);
         i.putExtra("title", title);
         i.putExtra("sound", sound);
+        i.putExtra("at", at);
         return PendingIntent.getBroadcast(c, id, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
@@ -29,14 +32,13 @@ public class AlarmReceiver extends BroadcastReceiver {
     public void onReceive(Context c, Intent intent) {
         int id = intent.getIntExtra("id", 0);
         String title = intent.getStringExtra("title");
-        Diag.log(c, "收到鬧鐘 #" + id + "（" + title + "）");
-        Intent s = new Intent(c, RingService.class);
+                Intent s = new Intent(c, RingService.class);
         s.putExtra("id", id);
         s.putExtra("title", title);
         s.putExtra("sound", intent.getStringExtra("sound"));
+        s.putExtra("at", intent.getLongExtra("at", 0));
         try {
             ContextCompat.startForegroundService(c, s);
-            Diag.log(c, "已啟動響鈴服務");
         } catch (Throwable e) {
             Diag.log(c, "啟動響鈴服務失敗：" + e);
             fallback(c, id, title);

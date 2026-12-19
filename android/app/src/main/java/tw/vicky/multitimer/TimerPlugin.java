@@ -27,13 +27,17 @@ public class TimerPlugin extends Plugin {
         String title = call.getString("title", "計時器");
         String sound = call.getString("sound", "beep");
         AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
-        PendingIntent pi = AlarmReceiver.pending(c, id, title, sound);
+        PendingIntent pi = AlarmReceiver.pending(c, id, title, sound, at);
         Intent open = new Intent(c, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent show = PendingIntent.getActivity(c, id, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         boolean exact = Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms();
         if (exact) am.setAlarmClock(new AlarmManager.AlarmClockInfo(at, show), pi);
         else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
         Diag.log(c, "已排定 #" + id + "「" + title + "」 " + new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.TAIWAN).format(new java.util.Date(at)) + (exact ? "（精準）" : "（非精準）"));
+        Intent w = new Intent(c, RingService.class).setAction("WATCH");
+        w.putExtra("id", id); w.putExtra("at", at); w.putExtra("title", title); w.putExtra("sound", sound);
+        try { androidx.core.content.ContextCompat.startForegroundService(c, w); }
+        catch (Throwable e) { Diag.log(c, "計時中守護啟動失敗：" + e); }
         JSObject r = new JSObject(); r.put("exact", exact); call.resolve(r);
     }
 
@@ -43,13 +47,22 @@ public class TimerPlugin extends Plugin {
         int id = call.getInt("id", 0);
         AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
         am.cancel(AlarmReceiver.pending(c, id, "", ""));
+        send(c, new Intent(c, RingService.class).setAction("UNWATCH").putExtra("id", id));
         call.resolve();
     }
 
     @PluginMethod
     public void stopRing(PluginCall call) {
-        getContext().stopService(new Intent(getContext(), RingService.class));
+        Context c = getContext();
+        send(c, new Intent(c, RingService.class).setAction("STOPRING"));
         call.resolve();
+    }
+
+    private static void send(Context c, Intent i) {
+        try { c.startService(i); }
+        catch (Throwable e) {
+            try { androidx.core.content.ContextCompat.startForegroundService(c, i); } catch (Throwable x) { }
+        }
     }
 
     @PluginMethod
